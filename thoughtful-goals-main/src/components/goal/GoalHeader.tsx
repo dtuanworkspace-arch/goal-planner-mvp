@@ -1,6 +1,6 @@
-import { useState, useEffect } from "react";
-import { RefreshCw, Pencil, Check, X, Plus } from "lucide-react";
-import type { Metric } from "@/data/mock-data";
+import { useState, useEffect, useRef } from "react";
+import { RefreshCw, Pencil, Check, X, Plus, Trash2, PlusCircle } from "lucide-react";
+import type { Metric, Task, Phase } from "@/data/mock-data";
 
 interface GoalHeaderProps {
   title: string;
@@ -8,6 +8,7 @@ interface GoalHeaderProps {
   dateRange?: string;
   progress: number;
   metrics: Metric[];
+  onUpdateGoal?: (updates: { title?: string; description?: string }) => void;
   onUpdateMetrics: (metrics: Metric[]) => void;
 }
 
@@ -17,16 +18,81 @@ const GoalHeader = ({
   dateRange,
   progress,
   metrics,
+  onUpdateGoal,
   onUpdateMetrics,
 }: GoalHeaderProps) => {
   const [editingMetrics, setEditingMetrics] = useState(false);
   const [localMetrics, setLocalMetrics] = useState<Metric[]>(metrics);
+  
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [isEditingDesc, setIsEditingDesc] = useState(false);
+  const [localTitle, setLocalTitle] = useState(title);
+  const [localDesc, setLocalDesc] = useState(description);
+  
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const descInputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     if (!editingMetrics) setLocalMetrics([...metrics]);
   }, [metrics, editingMetrics]);
 
+  useEffect(() => {
+    setLocalTitle(title);
+    setLocalDesc(description);
+  }, [title, description]);
+
+  useEffect(() => {
+    if (isEditingTitle && titleInputRef.current) {
+      titleInputRef.current.focus();
+      titleInputRef.current.select();
+    }
+  }, [isEditingTitle]);
+
+  useEffect(() => {
+    if (isEditingDesc && descInputRef.current) {
+      descInputRef.current.focus();
+      descInputRef.current.select();
+    }
+  }, [isEditingDesc]);
+
   const offTrack = progress < 40;
+
+  const handleTitleBlur = () => {
+    setIsEditingTitle(false);
+    if (localTitle.trim() !== title && onUpdateGoal) {
+      onUpdateGoal({ title: localTitle.trim() });
+    } else {
+      setLocalTitle(title);
+    }
+  };
+
+  const handleTitleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter") {
+      handleTitleBlur();
+    } else if (e.key === "Escape") {
+      setLocalTitle(title);
+      setIsEditingTitle(false);
+    }
+  };
+
+  const handleDescBlur = () => {
+    setIsEditingDesc(false);
+    if (localDesc.trim() !== description && onUpdateGoal) {
+      onUpdateGoal({ description: localDesc.trim() });
+    } else {
+      setLocalDesc(description);
+    }
+  };
+
+  const handleDescKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" && e.shiftKey === false) {
+      e.preventDefault();
+      handleDescBlur();
+    } else if (e.key === "Escape") {
+      setLocalDesc(description);
+      setIsEditingDesc(false);
+    }
+  };
 
   const handleStartEdit = () => {
     setLocalMetrics([...metrics]);
@@ -62,17 +128,64 @@ const GoalHeader = ({
 
   return (
     <>
-      <div className="mb-1 flex items-start justify-between">
-        <div>
-          <h1 className="text-2xl font-bold leading-tight">{title}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+      <div className="mb-1 flex items-start justify-between group">
+        <div className="flex-1">
+          {/* Title - Inline Editable */}
+          {isEditingTitle ? (
+            <input
+              ref={titleInputRef}
+              value={localTitle}
+              onChange={(e) => setLocalTitle(e.target.value)}
+              onBlur={handleTitleBlur}
+              onKeyDown={handleTitleKeyDown}
+              className="w-full text-2xl font-bold bg-transparent border-b border-primary outline-none"
+            />
+          ) : (
+            <h1 
+              onClick={() => setIsEditingTitle(true)}
+              className="text-2xl font-bold leading-tight cursor-text hover:bg-accent/50 rounded px-1 -mx-1 transition-colors"
+            >
+              {title}
+            </h1>
+          )}
+          
+          {/* Description - Inline Editable */}
+          {isEditingDesc ? (
+            <textarea
+              ref={descInputRef}
+              value={localDesc}
+              onChange={(e) => setLocalDesc(e.target.value)}
+              onBlur={handleDescBlur}
+              onKeyDown={handleDescKeyDown}
+              className="w-full mt-1 text-sm bg-transparent border-b border-primary outline-none resize-none min-h-[40px]"
+              rows={2}
+            />
+          ) : (
+            <p 
+              onClick={() => setIsEditingDesc(true)}
+              className="mt-1 text-sm text-muted-foreground cursor-text hover:bg-accent/50 rounded px-1 -mx-1 transition-colors"
+            >
+              {description || "Click to add description..."}
+            </p>
+          )}
         </div>
-        {offTrack && (
-          <button className="flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
-            <RefreshCw size={12} />
-            Re-plan
+        
+        {/* Hover toolbar */}
+        <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 ml-2">
+          <button
+            onClick={() => setIsEditingTitle(true)}
+            className="p-1.5 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
+            title="Edit"
+          >
+            <Pencil size={14} />
           </button>
-        )}
+          {offTrack && (
+            <button className="flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
+              <RefreshCw size={12} />
+              Re-plan
+            </button>
+          )}
+        </div>
       </div>
 
       {dateRange && (
@@ -166,29 +279,49 @@ const GoalHeader = ({
             </button>
           </div>
         ) : (
-          <div className="flex flex-wrap gap-6">
-            {metrics.map((m) => {
-              const pct = m.target > 0 ? Math.round((m.current / m.target) * 100) : 0;
-              const suffix = m.unit ? ` ${m.unit}` : "";
+          /* ========================================================= */
+          /* GIAO DIỆN HIỂN THỊ METRICS SIÊU XỊN NẰM Ở ĐÂY NÈ ÔNG ƠI  */
+          /* ========================================================= */
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {metrics.map((metric, idx) => {
+              const m = metric as any; 
+              const percentage = Math.min(100, m.target > 0 ? (m.current / m.target) * 100 : 0) || 0;
+
               return (
-                <div key={m.label} className="flex flex-col gap-1">
-                  <span className="text-xs text-muted-foreground">{m.label}</span>
-                  <div className="flex items-baseline gap-1.5">
-                    <span className="text-lg font-semibold">
-                      {m.current}
-                      {suffix}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      → {m.target}
-                      {suffix}
+                <div key={idx} className="flex flex-col p-4 border border-border rounded-xl bg-card shadow-sm hover:shadow-md transition-shadow">
+                  {/* Tên & Số liệu */}
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="font-semibold text-sm text-foreground">{m.label}</span>
+                    <span className="text-xs font-medium text-muted-foreground">
+                      <span className="text-foreground text-sm font-bold">{m.current}</span> / {m.target} {m.unit || ""}
                     </span>
                   </div>
-                  <div className="h-0.5 w-24 rounded-full bg-border">
-                    <div
-                      className="h-full rounded-full bg-foreground/50 transition-all duration-500"
-                      style={{ width: `${Math.min(100, pct)}%` }}
+
+                  {/* Thanh Progress Bar */}
+                  <div className="h-2 w-full bg-muted rounded-full overflow-hidden mb-4">
+                    <div 
+                      className="h-full bg-primary transition-all duration-500 ease-in-out" 
+                      style={{ width: `${percentage}%` }} 
                     />
                   </div>
+
+                  {/* Hệ số điểm nỗ lực */}
+                  {m.rules && (
+                    <div className="flex items-center justify-between gap-2 mt-auto text-[10px] font-medium bg-muted/40 p-2.5 rounded-lg border border-border/50">
+                      <span className="text-green-600 dark:text-green-500 flex items-center gap-1">
+                        ✅ {m.rules.done > 0 ? `+${m.rules.done}` : m.rules.done}
+                      </span>
+                      <span className="text-red-500 flex items-center gap-1">
+                        ❌ {m.rules.not_done > 0 ? `+${m.rules.not_done}` : m.rules.not_done}
+                      </span>
+                      <span className="text-orange-500 flex items-center gap-1">
+                        ⏳ {m.rules.pending > 0 ? `+${m.rules.pending}` : m.rules.pending}
+                      </span>
+                      <span className="text-gray-500 flex items-center gap-1">
+                        🛑 {m.rules.stop > 0 ? `+${m.rules.stop}` : m.rules.stop}
+                      </span>
+                    </div>
+                  )}
                 </div>
               );
             })}
